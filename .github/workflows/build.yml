@@ -1,0 +1,108 @@
+name: Build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths: [versions.env, Dockerfile, 'scripts/**', signing-key.pub]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x86_64, runner: ubuntu-24.04 }
+          - { platform: linux-aarch64, runner: ubuntu-24.04-arm }
+          - { platform: windows-x86_64, runner: ubuntu-24.04 }
+          - { platform: darwin-arm64, runner: macos-26 }
+          - { platform: darwin-x86_64, runner: macos-26-intel }
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install macOS build tools
+        if: startsWith(matrix.platform, 'darwin')
+        run: brew install meson nasm ninja pkgconf
+      - name: Build
+        run: |
+          case "$PLATFORM" in
+            darwin-*) scripts/build.sh "$PLATFORM" ;;
+            *) scripts/build-in-docker.sh "$PLATFORM" ;;
+          esac
+        env:
+          PLATFORM: ${{ matrix.platform }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-${{ matrix.platform }}
+          path: dist/
+          if-no-files-found: error
+
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x86_64, runner: ubuntu-24.04 }
+          - { platform: linux-aarch64, runner: ubuntu-24.04-arm }
+          - { platform: windows-x86_64, runner: windows-latest }
+          - { platform: darwin-arm64, runner: macos-26 }
+          - { platform: darwin-x86_64, runner: macos-26-intel }
+    name: Test ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-${{ matrix.platform }}
+          path: dist
+      - run: scripts/smoke-test.sh "$PLATFORM"
+        env:
+          PLATFORM: ${{ matrix.platform }}
+
+  publish:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # The release environment waits for a reviewer, and holds the signing key and R2 token.
+    environment: release
+    concurrency: publish
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: build-*
+          path: dist
+          merge-multiple: true
+      - run: scripts/bundle-source.sh
+      - run: scripts/make-manifest.sh
+      - run: scripts/sign-manifest.sh
+        env:
+          FFMPEG_SIGNING_KEY: ${{ secrets.FFMPEG_SIGNING_KEY }}
+      - run: scripts/publish.sh
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ vars.R2_ENDPOINT }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}

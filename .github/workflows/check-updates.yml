@@ -1,0 +1,63 @@
+name: Check for updates
+
+on:
+  schedule:
+    - cron: '23 6 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+# Naming bash turns on pipefail, so a failed check isn't hidden by tee.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: write # start the build for the pull request, and keep this schedule enabled
+      contents: write # push the update branch
+      issues: write # report a failed check
+      pull-requests: write # open the pull request
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Keep the schedule enabled
+        # GitHub turns off schedules in public repositories after 60 days without activity.
+        run: gh api -X PUT "repos/$GH_REPO/actions/workflows/check-updates.yml/enable"
+      - name: Look for new versions
+        run: scripts/check-updates.sh | tee "$RUNNER_TEMP/changes.md"
+      - name: Open or update the pull request
+        run: |
+          if git diff --quiet; then exit 0; fi
+          git fetch -q origin updates || true
+          if git diff --quiet origin/updates -- versions.env 2>/dev/null; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -q -B updates
+          git commit -qam 'chore: update FFmpeg and its libraries'
+          git push -qf origin updates
+          {
+            cat "$RUNNER_TEMP/changes.md"
+            printf '\nSecurity fixes: https://ffmpeg.org/security.html\n\n'
+            printf 'Merging starts a release, which waits for approval before it is published.\n'
+          } > "$RUNNER_TEMP/body.md"
+          if [ "$(gh pr list --head updates --json number --jq length)" = 0 ]; then
+            gh pr create --head updates --base main --title 'Update FFmpeg and its libraries' --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr edit updates --body-file "$RUNNER_TEMP/body.md"
+          fi
+          # Pushes made with the workflow token don't start other workflows, so start the build here.
+          gh workflow run build.yml --ref updates
+      - name: Report a failure
+        if: failure()
+        run: |
+          title='The FFmpeg update check failed'
+          url="$GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID"
+          if [ "$(gh issue list --search "in:title \"$title\"" --state open --json number --jq length)" = 0 ]; then
+            gh issue create --title "$title" --body "FFmpeg security updates may be missed until this is fixed: $url"
+          fi
