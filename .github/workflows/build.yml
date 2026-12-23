@@ -24,7 +24,6 @@ jobs:
           - { platform: linux-aarch64, runner: ubuntu-24.04-arm }
           - { platform: windows-x86_64, runner: ubuntu-24.04 }
           - { platform: darwin-arm64, runner: macos-26 }
-          - { platform: darwin-x86_64, runner: macos-26-intel }
     name: Build ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -59,7 +58,6 @@ jobs:
           - { platform: linux-aarch64, runner: ubuntu-24.04-arm }
           - { platform: windows-x86_64, runner: windows-latest }
           - { platform: darwin-arm64, runner: macos-26 }
-          - { platform: darwin-x86_64, runner: macos-26-intel }
     name: Test ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15

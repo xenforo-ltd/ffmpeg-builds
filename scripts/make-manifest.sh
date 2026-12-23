@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Writes dist/manifest.json for the archives in dist/. All five platforms must be there.
+# Writes dist/manifest.json for the archives in dist/. All four platforms must be there.
 . "$(dirname "$0")/lib.sh"
 version=$(release_version)
 base="https://downloads.xenforo.com/ffmpeg/$version"
 builds='{}'
-for platform in linux-x86_64 linux-aarch64 darwin-arm64 darwin-x86_64 windows-x86_64; do
+for platform in linux-x86_64 linux-aarch64 darwin-arm64 windows-x86_64; do
 	case $platform in windows-*) extension=zip ;; *) extension=tar.gz ;; esac
 	file="ffmpeg-$version-$platform.$extension"
 	path="$root/dist/$file"

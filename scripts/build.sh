@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds one platform: linux-x86_64, linux-aarch64, windows-x86_64, darwin-arm64 or darwin-x86_64.
+# Builds one platform: linux-x86_64, linux-aarch64, windows-x86_64 or darwin-arm64.
 # Linux and Windows builds run in the Dockerfile's Alpine image (see build-in-docker.sh).
 . "$(dirname "$0")/lib.sh"
 platform=${1:?platform required}
@@ -29,9 +29,9 @@ case $platform in
 		meson_args=(--cross-file "$work/mingw.txt")
 		ffmpeg_args=(--arch=x86_64 --target-os=mingw32 --cross-prefix=$cross --enable-cross-compile)
 		;;
-	darwin-arm64 | darwin-x86_64)
+	darwin-arm64)
 		export MACOSX_DEPLOYMENT_TARGET=11.0
-		vpx_target=$([ "$platform" = darwin-arm64 ] && echo arm64-darwin20-gcc || echo x86_64-darwin20-gcc)
+		vpx_target=arm64-darwin20-gcc
 		;;
 	*)
 		echo "Unknown platform: $platform" >&2
@@ -132,10 +132,6 @@ cp ../opus/COPYING "$package/COPYING.opus"
 cp ../dav1d/COPYING "$package/COPYING.dav1d"
 cp ../lame/COPYING "$package/COPYING.lame"
 cp ../zlib/LICENSE "$package/LICENSE.zlib"
-case $platform in
-	linux-*) cp /toolchain-sources/LICENSE.musl "$package/" ;;
-	windows-*) cp /toolchain-sources/LICENSE.mingw-w64 "$package/" ;;
-esac
 cat > "$package/LICENSE.SOURCE.txt" <<TEXT
 FFmpeg $FFMPEG_VERSION, build $BUILD_REVISION, built by XenForo Ltd. for $platform.
 
@@ -143,7 +139,7 @@ This software uses code of FFmpeg (https://ffmpeg.org), licensed under the GNU
 General Public License version 2 or later (COPYING.GPLv2). FFmpeg isn't owned
 by XenForo Ltd. It comes with no warranty.
 
-The complete source code, with the build scripts, is available at no charge from:
+The source code and build scripts are available at no charge from:
 https://downloads.xenforo.com/ffmpeg/$version/ffmpeg-$version-source.tar.gz
 
 Configuration:
