@@ -6,10 +6,13 @@ dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 cd "$dir"
 case $platform in
-	windows-*) unzip -q "$root/dist/ffmpeg-$(release_version)-$platform.zip" ;;
+	# Git Bash has no unzip, and its own tar can't read a zip file. The one in Windows can.
+	windows-*) "$(cygpath "$SYSTEMROOT")/System32/tar.exe" -xf "$(cygpath -w "$root/dist/ffmpeg-$(release_version)-$platform.zip")" ;;
 	*) tar xzf "$root/dist/ffmpeg-$(release_version)-$platform.tar.gz" ;;
 esac
 ls LICENSE.SOURCE.txt COPYING.GPLv2 COPYING.x264 >/dev/null
+# Stops Git Bash rewriting filter expressions that look like paths.
+export MSYS_NO_PATHCONV=1
 ff() { ./ffmpeg -nostdin -hide_banner -v error -y "$@"; }
 expect() {
 	got=$(./ffprobe -v error -show_entries stream=codec_name,width,height -of csv=p=0 "$1" | tr -d '\r' | tr '\n' ' ')
